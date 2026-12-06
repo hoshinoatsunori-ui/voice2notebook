@@ -1,0 +1,7 @@
+﻿client_secret*.json
+voice2notebook-config.json
+__pycache__/
+.venv/
+.pytest_cache/
+.superpowers/
+*.m4a
