@@ -32,6 +32,14 @@
    - 事前に「ファイル」アプリで iCloud Drive → Shortcuts に `voice2notebook-config.json` があることを確認しておく（setup.md 手順9）。
 4. **入力から辞書を取得**（Get Dictionary from Input）: 追加すると自動で `[ファイル]` が入る。
    - 続けて **変数を設定**（Set Variable）: 変数名 **設定**、入力は `[辞書]`。
+   - 続けて、4つの値を1つずつ変数に取り出す（同じ操作を4回）:
+     1. 「**辞書の値を取得**」（Get Dictionary Value）を追加。アクションが「`[辞書]` の `キー` の `値` を取得」と表示される。
+     2. 青い「辞書」部分をタップ →「変数を選択」→ **設定** を選ぶ。
+     3. 「キー」をタップして `client_id` と入力。
+     4. その下に「**変数を設定**」を追加し、変数名を `client_id` にする（入力は自動で `[辞書の値]` になる）。
+     5. 同じ操作を `client_secret`、`refresh_token`、`project_id` でも行う（キー名と変数名は同じにする）。
+
+   これで以降の手順では、キーボード上の変数バー（または「変数を選択」）から `client_id` などの **変数を選ぶだけ** で値を入れられます。
 
 ## 3. アクセストークンを取得
 
@@ -39,10 +47,11 @@
    - URL: `https://oauth2.googleapis.com/token`
    - 方法: **POST**、本文を要求: **フォーム**
    - フィールド（すべてテキスト）:
-     - `grant_type` = `refresh_token`
-     - `client_id` = `[設定]` の `client_id`（辞書の値を取得で取り出すか、変数をタップ→キーを指定）
-     - `client_secret` = `[設定]` の `client_secret`
-     - `refresh_token` = `[設定]` の `refresh_token`
+     - 「新規フィールドを追加」→「テキスト」で1行ずつ追加。左にキー、右に値を入れる。値の欄をタップすると、キーボードの上に変数の候補が出るので、そこから選ぶ。
+     - `grant_type` = `refresh_token`（これは文字をそのまま入力）
+     - `client_id` = 変数 `[client_id]`
+     - `client_secret` = 変数 `[client_secret]`
+     - `refresh_token` = 変数 `[refresh_token]`
 6. **辞書の値を取得**（Get Dictionary Value）: キー `access_token` → 変数 **トークン** に設定。
 7. **if 文**: `[トークン]` が **値がない**
    - **警告を表示**:「ログイン用の鍵が無効です。PC で auth を再実行し、設定ファイルを置き直してください。」
@@ -56,7 +65,7 @@
    - 方法: **GET**
    - ヘッダー:
      - `Authorization` = `Bearer [トークン]`（「Bearer」の後に半角スペース）
-     - `x-goog-user-project` = `[設定]` の `project_id`
+     - `x-goog-user-project` = 変数 `[project_id]`
 9. **辞書の値を取得**: キー `notebooks`。
    - 続けて **if 文**: `[辞書の値]` が **値がない**
      - **結果を表示**:「ノートブック一覧を取得できませんでした: [URL の内容（手順8）]」（エラー内容がそのまま表示されるので、下の「うまくいかないとき」の表で対処を探す）
@@ -79,7 +88,7 @@
     - **URL の内容を取得**
       - URL: `https://notebook.googleapis.com/v1/notebooks`
       - 方法: **POST**、本文を要求: **JSON**
-      - ヘッダー: `Authorization` = `Bearer [トークン]`、`x-goog-user-project` = `[設定]` の `project_id`
+      - ヘッダー: `Authorization` = `Bearer [トークン]`、`x-goog-user-project` = 変数 `[project_id]`
       - JSON フィールド（テキスト）: `display_name` = `[送り先名]`
     - **辞書の値を取得**: キー `name` → 変数 **ノートブックID** に設定。
     - **if 文**: `[ノートブックID]` が **値がない**
@@ -106,7 +115,7 @@
     - 方法: **POST**
     - ヘッダー:
       - `Authorization` = `Bearer [トークン]`
-      - `x-goog-user-project` = `[設定]` の `project_id`
+      - `x-goog-user-project` = 変数 `[project_id]`
       - `Content-Type` = `audio/mp4`（検証済み）
     - 本文を要求: **ファイル** → `[ショートカットの入力]`
 17. **辞書の値を取得**: キー `source` → **if 文**: `[辞書の値]` が **値がある**
