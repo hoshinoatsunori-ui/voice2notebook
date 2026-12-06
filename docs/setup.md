@@ -1,0 +1,96 @@
+# セットアップ手順（PC で一度だけ）
+
+iPhone のショートカットから Gemini Notebook にアップロードするための準備です。所要時間は 20〜30 分ほどです。
+
+> 前提: **個人の Google アカウント（@gmail.com）** を使います。Workspace（会社・学校）アカウントは API が使えません。
+
+## 1. Gemini Notebook に一度ログインする
+
+ブラウザで https://notebook.google.com を開き、使うアカウントでログインします（一度も開いていないと API が「アカウントが見つからない」エラーになります）。
+
+## 2. Google Cloud プロジェクトを作る
+
+1. https://console.cloud.google.com を開き、同じアカウントでログイン。
+2. 上部のプロジェクト選択 →「新しいプロジェクト」→ 名前（例: `voice2notebook`）で作成。
+3. 作成したプロジェクトの **プロジェクト ID**（例: `voice2notebook-123456`）をメモ。
+
+## 3. Gemini Notebook API を有効にする
+
+「API とサービス」→「ライブラリ」で **Gemini Notebook API**（`notebook.googleapis.com`）を検索 →「有効にする」。
+
+## 4. OAuth 同意画面を設定する
+
+「Google Auth Platform」（または「API とサービス」→「OAuth 同意画面」）で:
+
+1. **ブランディング**: アプリ名（例: `voice2notebook`）、サポートメール・連絡先に自分のアドレス。
+2. **対象（Audience）**: ユーザーの種類は **外部**。
+3. **データアクセス**: 「スコープを追加」で `https://www.googleapis.com/auth/notebook` を手入力して追加。
+4. **対象（Audience）** に戻り、公開ステータスを **「アプリを公開」→「本番環境」** にする。
+   - ⚠ 「テスト」のままだと、取得した鍵が **7日で失効** し、毎週やり直しになります。
+   - 本番にしても Google の審査は不要です（自分だけが使うため）。ログイン時に「このアプリは Google で確認されていません」と出ますが、手順 6 で通過できます。
+
+## 5. OAuth クライアントを作る
+
+「クライアント」（または「認証情報」）→「クライアントを作成」→ 種類 **デスクトップ アプリ** → 作成 → **JSON をダウンロード**。
+
+ダウンロードしたファイルを `client_secret.json` という名前で、このリポジトリの `tools` フォルダに置きます（git には入らない設定済み）。
+
+## 6. 認可して設定ファイルを作る
+
+PowerShell でリポジトリのフォルダを開き:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+cd tools
+..\.venv\Scripts\python -m voice2notebook auth --client-secret client_secret.json --project-id <プロジェクトID>
+```
+
+ブラウザが開くので:
+1. アカウントを選ぶ。
+2. 「このアプリは Google で確認されていません」→「詳細」→「voice2notebook（安全ではないページ）に移動」。
+3. Gemini Notebook へのアクセスを許可。
+
+`設定ファイルを保存しました: ...\tools\voice2notebook-config.json` と出れば成功です。
+
+## 7. 疎通確認
+
+```powershell
+..\.venv\Scripts\python -m voice2notebook list
+```
+
+自分のノートブックが `名前<TAB>notebooks/xxxx` の形で表示されれば OK。
+
+## 8. 検証: 実際の2時間録音を送ってみる
+
+ショートカットを作る前に、ボイスメモの形式（m4a）と2時間の長さが受け付けられるかを確認します。
+
+1. iPhone の「設定」→「アプリ」→「ボイスメモ」→「オーディオの音質」を **圧縮** にしておく（ロスレスだと2時間で 200MB を超えることがあります）。
+2. ボイスメモで約2時間の録音を選び、共有 →「"ファイル"に保存」→ iCloud Drive に保存。PC の iCloud Drive（または USB・メールなど）から `tools` フォルダにコピー。
+3. テスト用ノートブックの ID（手順 7 の `notebooks/xxxx`）を指定してアップロード:
+
+```powershell
+..\.venv\Scripts\python -m voice2notebook upload 録音.m4a --notebook notebooks/xxxx --name "検証 2時間"
+```
+
+4. 最後に `state: ACTIVE` と出れば成功。Gemini Notebook でソースが追加され、文字起こしが見えるか確認します。
+5. `HTTP 400` で形式エラーが出た場合は MIME を変えて再試行:
+
+```powershell
+..\.venv\Scripts\python -m voice2notebook upload 録音.m4a --notebook notebooks/xxxx --name "検証 2時間" --mime audio/x-m4a
+```
+
+**結果（成功した MIME / 失敗時のメッセージ、ファイルサイズ、処理にかかった時間）を開発者（Claude）に伝えてください。** 結果に応じてショートカット手順書を確定します。
+
+## 9. 設定ファイルを iPhone に置く
+
+`tools\voice2notebook-config.json` を iPhone の **iCloud Drive の `Shortcuts` フォルダ** に置きます。
+
+- おすすめ: Windows 版 iCloud を入れている場合、エクスプローラーの `iCloud Drive\Shortcuts\` にコピー。
+- iCloud が無い場合: USB で iPhone に転送し、「ファイル」アプリで `iCloud Drive/Shortcuts/` に移動。
+- ⚠ このファイルは **あなたの Google アカウントで Gemini Notebook を操作できる鍵** です。他人に渡したり、git に入れたりしないでください。漏れた場合は Google Cloud コンソールでクライアントを削除して作り直します。
+
+## 鍵が切れた・エラーになったとき
+
+- `auth を再実行してください` と出たら、手順 6 をもう一度実行し、新しい設定ファイルを iPhone に置き直します。
+- Google アカウントのパスワード変更や、https://myaccount.google.com/permissions でアクセスを取り消した場合も同様です。
