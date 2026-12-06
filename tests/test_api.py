@@ -63,3 +63,91 @@ def test_api_error_message():
         NotebookClient("AT", "proj").list_notebooks()
     assert exc.value.status == 403
     assert exc.value.message == "denied"
+
+
+# --- Task 3: upload / wait ---
+import re  # noqa: E402
+
+from voice2notebook.api import MAX_UPLOAD_BYTES, guess_mime  # noqa: E402
+
+UPLOAD_RE = re.compile(r"https://notebook\.googleapis\.com/upload/v1/notebooks/abc/sources:upload.*")
+SOURCE_URL = "https://notebook.googleapis.com/v1/notebooks/abc/sources/s1"
+
+
+def audio_file(tmp_path, data=b"\x00\x01audio"):
+    p = tmp_path / "rec.m4a"
+    p.write_bytes(data)
+    return p
+
+
+@responses.activate
+def test_upload_sends_raw_bytes_and_mime(tmp_path):
+    responses.post(UPLOAD_RE, json={"source": {"name": "notebooks/abc/sources/s1", "state": "PROCESSING"}})
+    src = NotebookClient("AT", "proj").upload_source("abc", audio_file(tmp_path), "rec", "audio/mp4")
+    assert src["name"] == "notebooks/abc/sources/s1"
+    req = responses.calls[0].request
+    body = req.body if isinstance(req.body, bytes) else req.body.read()
+    assert body == b"\x00\x01audio"
+    assert req.headers["Content-Type"] == "audio/mp4"
+    assert req.headers["x-goog-user-project"] == "proj"
+    assert qs(responses.calls[0])["uploadType"] == ["media"]
+
+
+@responses.activate
+def test_upload_encodes_japanese_display_name(tmp_path):
+    responses.post(UPLOAD_RE, json={"source": {"name": "x"}})
+    name = "2026-12-06 10:00 定例 & 雑談"
+    NotebookClient("AT", "proj").upload_source("abc", audio_file(tmp_path), name, "audio/mp4")
+    assert qs(responses.calls[0])["source.displayName"] == [name]
+
+
+@responses.activate
+def test_upload_accepts_prefixed_notebook_id(tmp_path):
+    responses.post(UPLOAD_RE, json={"source": {"name": "x"}})
+    c = NotebookClient("AT", "proj")
+    c.upload_source("abc", audio_file(tmp_path), "n", "audio/mp4")
+    c.upload_source("notebooks/abc", audio_file(tmp_path), "n", "audio/mp4")
+    path = lambda call: urlparse(call.request.url).path  # noqa: E731
+    assert path(responses.calls[0]) == path(responses.calls[1])
+
+
+@responses.activate
+def test_upload_rejects_oversize_file(tmp_path):
+    p = tmp_path / "big.m4a"
+    with open(p, "wb") as f:
+        f.truncate(MAX_UPLOAD_BYTES + 1)
+    with pytest.raises(ValueError, match="200"):
+        NotebookClient("AT", "proj").upload_source("abc", p, "n", "audio/mp4")
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_wait_until_done_returns_on_active():
+    responses.get(SOURCE_URL, json={"name": "notebooks/abc/sources/s1", "state": "PROCESSING"})
+    responses.get(SOURCE_URL, json={"name": "notebooks/abc/sources/s1", "state": "ACTIVE"})
+    slept = []
+    src = NotebookClient("AT", "proj").wait_until_done("notebooks/abc/sources/s1", sleep=slept.append)
+    assert src["state"] == "ACTIVE"
+    assert slept == [10]
+    assert len(responses.calls) == 2
+
+
+@responses.activate
+def test_wait_until_done_timeout():
+    responses.get(SOURCE_URL, json={"state": "PROCESSING"})
+    slept = []
+    with pytest.raises(TimeoutError):
+        NotebookClient("AT", "proj").wait_until_done(
+            "notebooks/abc/sources/s1", interval=1, timeout=2, sleep=slept.append
+        )
+    assert sum(slept) <= 2
+
+
+def test_guess_mime(tmp_path):
+    from pathlib import Path
+
+    assert guess_mime(Path("a.m4a")) == "audio/mp4"
+    assert guess_mime(Path("a.MP3")) == "audio/mpeg"
+    assert guess_mime(Path("a.wav")) == "audio/wav"
+    with pytest.raises(ValueError):
+        guess_mime(Path("a.unknownext"))

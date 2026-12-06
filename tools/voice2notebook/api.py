@@ -1,10 +1,33 @@
 """Gemini Notebook API の最小クライアント。"""
+import mimetypes
+import time
+from pathlib import Path
+from urllib.parse import quote
+
 import requests
 
 from .config import Config
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_BASE = "https://notebook.googleapis.com"
+MAX_UPLOAD_BYTES = 209_715_200  # 200 MiB
+DONE_STATES = ("ACTIVE", "FAILED")
+
+_AUDIO_MIME = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
+
+
+def guess_mime(path: Path) -> str:
+    ext = Path(path).suffix.lower()
+    if ext in _AUDIO_MIME:
+        return _AUDIO_MIME[ext]
+    mime, _ = mimetypes.guess_type(str(path))
+    if not mime:
+        raise ValueError(f"ファイル形式を判定できません: {path}。--mime で指定してください。")
+    return mime
+
+
+def _notebook_path(notebook_id: str) -> str:
+    return notebook_id if notebook_id.startswith("notebooks/") else f"notebooks/{notebook_id}"
 
 
 class ReauthRequired(Exception):
@@ -71,3 +94,36 @@ class NotebookClient:
             if not token:
                 return notebooks
             params = {"pageSize": 100, "pageToken": token}
+
+    def upload_source(self, notebook_id: str, path: Path, display_name: str, mime: str) -> dict:
+        path = Path(path)
+        size = path.stat().st_size
+        if size > MAX_UPLOAD_BYTES:
+            raise ValueError(
+                f"ファイルが大きすぎます（{size / 1024 / 1024:.1f} MiB）。上限は 200 MiB です。"
+            )
+        url = (
+            f"{API_BASE}/upload/v1/{_notebook_path(notebook_id)}/sources:upload"
+            f"?uploadType=media&source.displayName={quote(display_name, safe='')}"
+        )
+        headers = {**self.headers, "Content-Type": mime}
+        with open(path, "rb") as f:
+            resp = self.session.post(url, headers=headers, data=f, timeout=(10, 600))
+        _raise_for(resp)
+        return resp.json()["source"]
+
+    def get_source(self, source_name: str) -> dict:
+        resp = self.session.get(f"{API_BASE}/v1/{source_name}", headers=self.headers, timeout=30)
+        _raise_for(resp)
+        return resp.json()
+
+    def wait_until_done(self, source_name: str, interval: float = 10, timeout: float = 1800, sleep=time.sleep) -> dict:
+        waited = 0.0
+        while True:
+            source = self.get_source(source_name)
+            if source.get("state") in DONE_STATES:
+                return source
+            if waited + interval > timeout:
+                raise TimeoutError(f"{timeout:.0f} 秒待っても処理が終わりませんでした（state={source.get('state')}）")
+            sleep(interval)
+            waited += interval
