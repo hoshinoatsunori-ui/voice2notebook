@@ -3,8 +3,6 @@
 ボイスメモなどの共有メニューから録音を渡すと、選んだ Gemini Notebook のノートブックにソースとして追加するショートカットです。
 
 > 前提: [setup.md](setup.md) を済ませ、`voice2notebook-config.json` が iPhone の **iCloud Drive/Shortcuts/** にあること。
->
-> ⚠ アップロード時の Content-Type は **`audio/mp4`（暫定）** です。setup.md 手順 8 の検証結果で変わった場合はアクション 15 の値を合わせてください。
 
 アクション名は iOS のバージョンにより少し異なることがあります（括弧内は英語表示名）。
 
@@ -85,7 +83,7 @@
     - ヘッダー:
       - `Authorization` = `Bearer [トークン]`
       - `x-goog-user-project` = `[設定]` の `project_id`
-      - `Content-Type` = `audio/mp4`（暫定。検証結果に合わせる）
+      - `Content-Type` = `audio/mp4`（検証済み）
     - 本文を要求: **ファイル** → `[ショートカットの入力]`
 16. **辞書の値を取得**: キー `source` → **if 文**: `[辞書の値]` が **値がある**
     - **通知を表示**（Show Notification）:「アップロード完了（文字起こし処理中）: [選択された項目]」
