@@ -24,8 +24,14 @@
 
 ## 2. 設定ファイルを読む
 
-3. **ファイルを取得**（Get File from Folder）: フォルダ **Shortcuts**、パス `voice2notebook-config.json`、「見つからない場合エラー」オン。
-4. **辞書を取得**（Get Dictionary from Input）: `[ファイル]`。→ 変数名 **設定** に設定（**変数を設定**／Set Variable）。
+3. **フォルダからファイルを取得**（Get File from Folder）
+   - 下の検索欄で「ファイルを取得」と入力 →「**フォルダからファイルを取得**」を選ぶ（「ファイルを選択」「ファイルを取得（入力から）」ではない）。
+   - アクション内の青い「**Shortcuts**」（または「フォルダ」）をタップ → iCloud Drive の **Shortcuts** フォルダを選ぶ。
+   - 「**example.txt**」（ファイルパス）の部分をタップして `voice2notebook-config.json` と入力（全角・空白なし）。
+   - 「>」で詳細を開き、「**見つからない場合にエラー**」をオン。
+   - 事前に「ファイル」アプリで iCloud Drive → Shortcuts に `voice2notebook-config.json` があることを確認しておく（setup.md 手順9）。
+4. **入力から辞書を取得**（Get Dictionary from Input）: 追加すると自動で `[ファイル]` が入る。
+   - 続けて **変数を設定**（Set Variable）: 変数名 **設定**、入力は `[辞書]`。
 
 ## 3. アクセストークンを取得
 
