@@ -42,6 +42,12 @@ def cmd_list(args) -> int:
     return 0
 
 
+def cmd_create(args) -> int:
+    nb = _client(args.config).create_notebook(args.name)
+    print(f"{nb.get('displayName', args.name)}	{nb['name']}")
+    return 0
+
+
 def cmd_upload(args) -> int:
     path = Path(args.file)
     mime = args.mime or guess_mime(path)
@@ -75,6 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
     l = sub.add_parser("list", help="ノートブック一覧を表示")
     l.add_argument("--config", default=DEFAULT_CONFIG)
     l.set_defaults(func=cmd_list)
+
+    c = sub.add_parser("create", help="ノートブックを新規作成")
+    c.add_argument("name")
+    c.add_argument("--config", default=DEFAULT_CONFIG)
+    c.set_defaults(func=cmd_create)
 
     u = sub.add_parser("upload", help="ファイルをアップロード")
     u.add_argument("file")

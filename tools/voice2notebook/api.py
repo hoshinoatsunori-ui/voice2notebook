@@ -95,6 +95,13 @@ class NotebookClient:
                 return notebooks
             params = {"pageSize": 100, "pageToken": token}
 
+    def create_notebook(self, display_name: str) -> dict:
+        resp = self.session.post(
+            f"{API_BASE}/v1/notebooks", headers=self.headers, json={"display_name": display_name}, timeout=30
+        )
+        _raise_for(resp)
+        return resp.json()
+
     def upload_source(self, notebook_id: str, path: Path, display_name: str, mime: str) -> dict:
         path = Path(path)
         size = path.stat().st_size

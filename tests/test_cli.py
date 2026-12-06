@@ -20,6 +20,9 @@ class FakeClient:
         self.uploads.append((notebook_id, path, display_name, mime))
         return {"name": "notebooks/a/sources/s1", "state": "PROCESSING"}
 
+    def create_notebook(self, display_name):
+        return {"name": "notebooks/new1", "displayName": display_name}
+
     def wait_until_done(self, source_name, **kw):
         self.wait_kwargs = kw
         return FakeClient.wait_result
@@ -80,3 +83,9 @@ def test_upload_command_passes_timeout(env):
     cfg, audio = env
     assert cli.main(["upload", str(audio), "--notebook", "a", "--timeout", "7200", "--config", str(cfg)]) == 0
     assert FakeClient.instances[0].wait_kwargs["timeout"] == 7200
+
+
+def test_create_command_prints_new_notebook(env, capsys):
+    cfg, _ = env
+    assert cli.main(["create", "新しい会議", "--config", str(cfg)]) == 0
+    assert "新しい会議	notebooks/new1" in capsys.readouterr().out

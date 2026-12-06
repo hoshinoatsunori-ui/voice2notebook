@@ -158,3 +158,15 @@ def test_upload_unexpected_response_raises_api_error(tmp_path):
     responses.post(UPLOAD_RE, json={"unexpected": 1})
     with pytest.raises(ApiError, match="unexpected"):
         NotebookClient("AT", "proj").upload_source("abc", audio_file(tmp_path), "n", "audio/mp4")
+
+
+@responses.activate
+def test_create_notebook_posts_display_name():
+    import json as _json
+
+    responses.post(NB_URL, json={"name": "notebooks/new1", "displayName": "定例 2026"})
+    nb = NotebookClient("AT", "proj").create_notebook("定例 2026")
+    assert nb["name"] == "notebooks/new1"
+    req = responses.calls[0].request
+    assert _json.loads(req.body) == {"display_name": "定例 2026"}
+    assert req.headers["x-goog-user-project"] == "proj"
