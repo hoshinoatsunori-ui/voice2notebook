@@ -6,6 +6,7 @@
     python -m voice2notebook upload <file> --notebook <ID>
 """
 import argparse
+import json
 from pathlib import Path
 
 from .api import ApiError, NotebookClient, ReauthRequired, guess_mime, refresh_access_token
@@ -52,10 +53,13 @@ def cmd_upload(args) -> int:
     if args.no_wait:
         return 0
     print("文字起こし処理の完了を待っています...")
-    source = client.wait_until_done(source["name"])
+    source = client.wait_until_done(source["name"], timeout=args.timeout)
     state = source.get("state")
     print(f"state: {state}")
-    return 0 if state == "ACTIVE" else 1
+    if state == "ACTIVE":
+        return 0
+    print(json.dumps(source, indent=2, ensure_ascii=False))
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -78,6 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--name", help="ソース名（既定: ファイル名）")
     u.add_argument("--mime", help="Content-Type（既定: 拡張子から判定）")
     u.add_argument("--no-wait", action="store_true", help="処理完了を待たない")
+    u.add_argument("--timeout", type=float, default=3600, help="処理完了を待つ最大秒数（既定: 3600）")
     u.add_argument("--config", default=DEFAULT_CONFIG)
     u.set_defaults(func=cmd_upload)
     return p

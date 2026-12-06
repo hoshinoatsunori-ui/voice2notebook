@@ -151,3 +151,10 @@ def test_guess_mime(tmp_path):
     assert guess_mime(Path("a.wav")) == "audio/wav"
     with pytest.raises(ValueError):
         guess_mime(Path("a.unknownext"))
+
+
+@responses.activate
+def test_upload_unexpected_response_raises_api_error(tmp_path):
+    responses.post(UPLOAD_RE, json={"unexpected": 1})
+    with pytest.raises(ApiError, match="unexpected"):
+        NotebookClient("AT", "proj").upload_source("abc", audio_file(tmp_path), "n", "audio/mp4")

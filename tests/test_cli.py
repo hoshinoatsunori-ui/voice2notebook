@@ -21,6 +21,7 @@ class FakeClient:
         return {"name": "notebooks/a/sources/s1", "state": "PROCESSING"}
 
     def wait_until_done(self, source_name, **kw):
+        self.wait_kwargs = kw
         return FakeClient.wait_result
 
 
@@ -66,3 +67,16 @@ def test_reauth_exit_code(env, monkeypatch, capsys):
     monkeypatch.setattr(cli, "refresh_access_token", boom)
     assert cli.main(["list", "--config", str(cfg)]) == 2
     assert "auth" in capsys.readouterr().out
+
+
+def test_upload_command_prints_source_on_failed(env, capsys):
+    cfg, audio = env
+    FakeClient.wait_result = {"state": "FAILED", "error": {"message": "audio too long"}}
+    assert cli.main(["upload", str(audio), "--notebook", "a", "--config", str(cfg)]) == 1
+    assert "audio too long" in capsys.readouterr().out
+
+
+def test_upload_command_passes_timeout(env):
+    cfg, audio = env
+    assert cli.main(["upload", str(audio), "--notebook", "a", "--timeout", "7200", "--config", str(cfg)]) == 0
+    assert FakeClient.instances[0].wait_kwargs["timeout"] == 7200

@@ -110,7 +110,10 @@ class NotebookClient:
         with open(path, "rb") as f:
             resp = self.session.post(url, headers=headers, data=f, timeout=(10, 600))
         _raise_for(resp)
-        return resp.json()["source"]
+        try:
+            return resp.json()["source"]
+        except (ValueError, KeyError, TypeError):
+            raise ApiError(resp.status_code, f"想定外の応答です: {resp.text}")
 
     def get_source(self, source_name: str) -> dict:
         resp = self.session.get(f"{API_BASE}/v1/{source_name}", headers=self.headers, timeout=30)

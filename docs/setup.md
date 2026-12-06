@@ -73,7 +73,7 @@ cd tools
 ..\.venv\Scripts\python -m voice2notebook upload 録音.m4a --notebook notebooks/xxxx --name "検証 2時間"
 ```
 
-4. 最後に `state: ACTIVE` と出れば成功。Gemini Notebook でソースが追加され、文字起こしが見えるか確認します。
+4. 最後に `state: ACTIVE` と出れば成功（文字起こしの完了まで最大1時間待ちます。足りなければ `--timeout 7200` のように秒数を指定）。失敗時は理由を含む応答がそのまま表示されます。Gemini Notebook でソースが追加され、文字起こしが見えるか確認します。
 5. `HTTP 400` で形式エラーが出た場合は MIME を変えて再試行:
 
 ```powershell
