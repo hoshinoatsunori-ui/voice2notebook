@@ -2,7 +2,10 @@
 //
 // 使い方: docs/scriptable.md を参照。
 // 設定ファイル: iCloud Drive/Scriptable/voice2notebook-config.json（PC で `auth` を実行して作る）
-// スクリプト設定: 共有シート入力「File URLs」、「Always run in app」をオン。
+// スクリプト設定: 共有シート入力「File URLs」をオン、「Always Run in App」はオフ。
+// 共有メニューから起動すると、30MB 以下の録音はそのまま送信する。
+// それより大きい録音は iCloud Drive/Scriptable/Voice2Notebook-inbox/ にコピーし、
+// 通知をタップするか Scriptable で Voice2Notebook を実行して続きを行う。
 
 const API_BASE = "https://notebook.googleapis.com";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -11,6 +14,10 @@ const CONFIG_KEYS = ["client_id", "client_secret", "refresh_token", "project_id"
 const MAX_UPLOAD_BYTES = 209715200; // 200 MiB
 const UPLOAD_MIME = "audio/mp4"; // 2026-12-06 の検証で確定
 const NEW_NOTEBOOK = "＋ 新しいノートブック";
+const INBOX_DIR = "Voice2Notebook-inbox";
+// 共有メニュー内でそのまま送る上限（これを超える録音はアプリに引き継ぐ）。
+// 共有メニューはメモリが少ないため安全側の値。実機で大きいファイルが通れば引き上げる。
+const EXTENSION_MAX_BYTES = 30 * 1048576;
 
 // ---------- 純粋なロジック（Node でテスト） ----------
 
@@ -70,9 +77,40 @@ function pad2(n) {
 }
 
 function defaultSourceName(date, path) {
-  const file = path.split("/").pop().replace(/\.[^.]+$/, "");
+  const file = path.split("/").pop().replace(/\.[^.]+$/, "").replace(/^\d{8}-\d{6}-/, "");
   const d = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
   return `${d} ${pad2(date.getHours())}:${pad2(date.getMinutes())} ${file}`;
+}
+
+function inboxFileName(date, path) {
+  const base = path.split("/").pop().replace(/[\/:*?"<>|#%&]/g, "_");
+  const ts =
+    `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}-` +
+    `${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
+  return `${ts}-${base}`;
+}
+
+function handoffUrl(runUrl, inboxName) {
+  return `${runUrl}${runUrl.includes("?") ? "&" : "?"}inbox=${encodeURIComponent(inboxName)}`;
+}
+
+function inboxNameFromParams(params) {
+  const name = params && params.inbox;
+  if (!name || name.includes("/") || name.includes("\\") || name.startsWith(".")) return null;
+  return name;
+}
+
+function pendingInboxFiles(names) {
+  return names
+    .map((n) => (/^\..+\.icloud$/.test(n) ? n.slice(1, -".icloud".length) : n))
+    .filter((n) => /^\d{8}-\d{6}-/.test(n))
+    .sort()
+    .reverse();
+}
+
+function pendingLabel(name) {
+  const m = name.match(/^\d{4}(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}-(.+)$/);
+  return m ? `${m[1]}/${m[2]} ${m[3]}:${m[4]} ${m[5]}` : name;
 }
 
 function errorMessage(status, json, raw) {
@@ -87,6 +125,10 @@ function isReauthError(json) {
   return !!json && ["invalid_grant", "invalid_client", "unauthorized_client"].includes(json.error);
 }
 
+function shouldHandOff(bytes) {
+  return bytes > EXTENSION_MAX_BYTES;
+}
+
 function checkSize(bytes) {
   if (bytes > MAX_UPLOAD_BYTES) {
     throw new Error(
@@ -99,6 +141,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     fileUrlToPath, validateConfig, tokenRequestBody, uploadUrl, notebooksPageUrl,
     listAllNotebooks, defaultSourceName, errorMessage, isReauthError, checkSize,
+    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles, pendingLabel, shouldHandOff,
   };
 }
 
@@ -140,11 +183,75 @@ async function getAccessToken(config) {
   throw new Error(`トークン取得に失敗しました。${errorMessage(r.status, r.json, r.raw)}`);
 }
 
+function inboxDir() {
+  const fm = FileManager.iCloud();
+  const dir = fm.joinPath(fm.documentsDirectory(), INBOX_DIR);
+  if (!fm.fileExists(dir)) fm.createDirectory(dir, true);
+  return dir;
+}
+
+// 共有メニュー（拡張機能）内: 録音をコピーして Scriptable アプリに引き継ぐ
+async function handOff(sharedPath) {
+  const fm = FileManager.iCloud();
+  const name = inboxFileName(new Date(), sharedPath);
+  fm.copy(sharedPath, fm.joinPath(inboxDir(), name));
+  const url = handoffUrl(URLScheme.forRunningScript(), name);
+
+  const n = new Notification();
+  n.title = "Voice2Notebook";
+  n.body = "タップして Scriptable で続行（ノートブックを選んで送信）";
+  n.openURL = url;
+  await n.schedule();
+
+  // 共有メニュー内からはアプリを開けない（iOS の制限、実機で確認）ため案内だけ出す
+  await showMessage(
+    "録音を受け取りました",
+    "続きは Scriptable アプリで行います。届いた通知をタップするか、Scriptable を開いて Voice2Notebook を実行してください。"
+  );
+}
+
+async function choosePending(fm, dir) {
+  const pending = pendingInboxFiles(fm.listContents(dir));
+  if (!pending.length) return null;
+  const a = new Alert();
+  a.title = "受け取った録音があります";
+  a.message = "送る録音を選んでください。";
+  for (const name of pending) a.addAction(pendingLabel(name));
+  a.addAction("別のファイルを選ぶ");
+  a.addDestructiveAction(`受け取り分をすべて削除（${pending.length}件）`);
+  a.addCancelAction("キャンセル");
+  const i = await a.presentSheet();
+  if (i < 0) throw new Error("キャンセルしました。");
+  if (i < pending.length) return pending[i];
+  if (i === pending.length + 1) {
+    for (const name of pending) {
+      const p = fm.joinPath(dir, name);
+      if (fm.fileExists(p)) fm.remove(p);
+    }
+    throw new Error(`受け取った録音 ${pending.length} 件を削除しました。`);
+  }
+  return null;
+}
+
+// 送る録音のパスと、送信後に消すべき受け渡し用ファイルかどうか
 async function pickFile() {
-  if (args.fileURLs && args.fileURLs.length) return fileUrlToPath(args.fileURLs[0]);
+  const ifm = FileManager.iCloud();
+  const noShare = !(args.fileURLs && args.fileURLs.length);
+  let inbox = inboxNameFromParams(args.queryParameters);
+  if (!inbox && noShare) inbox = await choosePending(ifm, inboxDir());
+  if (inbox) {
+    const fm = ifm;
+    const path = fm.joinPath(inboxDir(), inbox);
+    if (!fm.fileExists(path)) throw new Error("受け取った録音が見つかりません。もう一度共有してください。");
+    await fm.downloadFileFromiCloud(path);
+    return { path, fm, cleanup: true };
+  }
+  if (args.fileURLs && args.fileURLs.length) {
+    return { path: fileUrlToPath(args.fileURLs[0]), fm: FileManager.local(), cleanup: false };
+  }
   const picked = await DocumentPicker.open(["public.audio"]);
   if (!picked || !picked.length) throw new Error("ファイルが選ばれませんでした。");
-  return picked[0];
+  return { path: picked[0], fm: FileManager.local(), cleanup: false };
 }
 
 async function chooseNotebook(notebooks) {
@@ -178,13 +285,20 @@ async function showMessage(title, message) {
 }
 
 async function main() {
-  const path = await pickFile();
-  const fm = FileManager.local();
+  if (config.runsInActionExtension && args.fileURLs && args.fileURLs.length) {
+    const shared = fileUrlToPath(args.fileURLs[0]);
+    // 大きい録音は共有メニュー内のメモリ不足を避けてアプリに引き継ぐ。小さければこのまま送る
+    if (shouldHandOff(FileManager.local().fileSize(shared) * 1024)) {
+      await handOff(shared);
+      return;
+    }
+  }
+  const { path, fm, cleanup } = await pickFile();
   checkSize(fm.fileSize(path) * 1024); // fileSize は KB 単位
 
-  const config = await loadConfig();
-  const token = await getAccessToken(config);
-  const headers = { Authorization: `Bearer ${token}`, "x-goog-user-project": config.project_id };
+  const settings = await loadConfig();
+  const token = await getAccessToken(settings);
+  const headers = { Authorization: `Bearer ${token}`, "x-goog-user-project": settings.project_id };
 
   const notebooks = await listAllNotebooks(async (pageToken) => {
     const r = await send(notebooksPageUrl(pageToken), { headers });
@@ -217,6 +331,8 @@ async function main() {
     timeout: 900,
   });
   if (!(r.json && r.json.source)) throw new Error(`アップロードに失敗しました。${errorMessage(r.status, r.json, r.raw)}`);
+
+  if (cleanup) fm.remove(path);
 
   const n = new Notification();
   n.title = "アップロード完了";
