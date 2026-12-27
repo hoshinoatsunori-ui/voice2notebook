@@ -117,3 +117,8 @@ test("pendingInboxFiles lists newest first and resolves iCloud placeholders", ()
   ]);
   assert.deepEqual(v.pendingInboxFiles([]), []);
 });
+
+test("pendingLabel shows received time and original name", () => {
+  assert.equal(v.pendingLabel("20261227-144012-小作台3丁目12-4.m4a"), "12/27 14:40 小作台3丁目12-4.m4a");
+  assert.equal(v.pendingLabel("odd.m4a"), "odd.m4a");
+});

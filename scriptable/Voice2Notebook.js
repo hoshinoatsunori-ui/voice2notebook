@@ -104,6 +104,11 @@ function pendingInboxFiles(names) {
     .reverse();
 }
 
+function pendingLabel(name) {
+  const m = name.match(/^\d{4}(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}-(.+)$/);
+  return m ? `${m[1]}/${m[2]} ${m[3]}:${m[4]} ${m[5]}` : name;
+}
+
 function errorMessage(status, json, raw) {
   let msg = raw || "";
   if (json && json.error) {
@@ -128,7 +133,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     fileUrlToPath, validateConfig, tokenRequestBody, uploadUrl, notebooksPageUrl,
     listAllNotebooks, defaultSourceName, errorMessage, isReauthError, checkSize,
-    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles,
+    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles, pendingLabel,
   };
 }
 
@@ -203,12 +208,21 @@ async function choosePending(fm, dir) {
   const a = new Alert();
   a.title = "受け取った録音があります";
   a.message = "送る録音を選んでください。";
-  for (const name of pending) a.addAction(name.replace(/^\d{8}-\d{6}-/, ""));
+  for (const name of pending) a.addAction(pendingLabel(name));
   a.addAction("別のファイルを選ぶ");
+  a.addDestructiveAction(`受け取り分をすべて削除（${pending.length}件）`);
   a.addCancelAction("キャンセル");
   const i = await a.presentSheet();
   if (i < 0) throw new Error("キャンセルしました。");
-  return i < pending.length ? pending[i] : null;
+  if (i < pending.length) return pending[i];
+  if (i === pending.length + 1) {
+    for (const name of pending) {
+      const p = fm.joinPath(dir, name);
+      if (fm.fileExists(p)) fm.remove(p);
+    }
+    throw new Error(`受け取った録音 ${pending.length} 件を削除しました。`);
+  }
+  return null;
 }
 
 // 送る録音のパスと、送信後に消すべき受け渡し用ファイルかどうか
