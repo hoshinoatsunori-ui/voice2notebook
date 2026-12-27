@@ -1,0 +1,7 @@
+{
+  "name": "voice2notebook-scriptable",
+  "private": true,
+  "scripts": {
+    "test": "node --test scriptable/voice2notebook.test.js"
+  }
+}
