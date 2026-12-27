@@ -86,6 +86,8 @@ cd tools
 
 ## 9. 設定ファイルを iPhone に置く
 
+> **Scriptable 版（推奨）を使う場合は、置き場所は iCloud Drive/Scriptable/ です。[scriptable.md](scriptable.md) の手順2に従ってください。** 以下はショートカット版の場合です。
+
 `tools\voice2notebook-config.json` を iPhone の **iCloud Drive の `Shortcuts` フォルダ** に置きます。
 
 - おすすめ: Windows 版 iCloud を入れている場合、エクスプローラーの `iCloud Drive\Shortcuts\` にコピー。
