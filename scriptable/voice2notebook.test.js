@@ -78,3 +78,27 @@ test("checkSize rejects files over 200 MiB", () => {
   assert.doesNotThrow(() => v.checkSize(209715200));
   assert.throws(() => v.checkSize(209715201), /200 MiB/);
 });
+
+test("inboxFileName is timestamped and keeps a safe original name", () => {
+  const d = new Date(2026, 11, 27, 14, 3, 9);
+  assert.equal(v.inboxFileName(d, "/tmp/x/新規録音 3.m4a"), "20261227-140309-新規録音 3.m4a");
+  assert.equal(v.inboxFileName(d, "/tmp/a/b?c#d.m4a"), "20261227-140309-b_c_d.m4a");
+});
+
+test("handoffUrl appends encoded inbox parameter", () => {
+  const u = new URL(v.handoffUrl("scriptable:///run/Voice2Notebook", "20261227-140309-定例 A.m4a"));
+  assert.equal(u.searchParams.get("inbox"), "20261227-140309-定例 A.m4a");
+  assert.ok(u.href.startsWith("scriptable:///run/Voice2Notebook?inbox="));
+});
+
+test("inboxNameFromParams rejects path traversal", () => {
+  assert.equal(v.inboxNameFromParams({ inbox: "20261227-a.m4a" }), "20261227-a.m4a");
+  assert.equal(v.inboxNameFromParams({ inbox: "../voice2notebook-config.json" }), null);
+  assert.equal(v.inboxNameFromParams({}), null);
+  assert.equal(v.inboxNameFromParams(undefined), null);
+});
+
+test("defaultSourceName strips the inbox timestamp prefix", () => {
+  const d = new Date(2026, 11, 27, 14, 3);
+  assert.equal(v.defaultSourceName(d, "/icloud/inbox/20261227-140309-新規録音 3.m4a"), "2026-12-27 14:03 新規録音 3");
+});

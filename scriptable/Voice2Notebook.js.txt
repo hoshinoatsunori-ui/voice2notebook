@@ -1,0 +1,237 @@
+// Voice2Notebook — 録音を Gemini Notebook のノートブックにソースとして追加する（Scriptable 用）
+//
+// 使い方: docs/scriptable.md を参照。
+// 設定ファイル: iCloud Drive/Scriptable/voice2notebook-config.json（PC で `auth` を実行して作る）
+// スクリプト設定: 共有シート入力「File URLs」、「Always run in app」をオン。
+
+const API_BASE = "https://notebook.googleapis.com";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const CONFIG_NAME = "voice2notebook-config.json";
+const CONFIG_KEYS = ["client_id", "client_secret", "refresh_token", "project_id"];
+const MAX_UPLOAD_BYTES = 209715200; // 200 MiB
+const UPLOAD_MIME = "audio/mp4"; // 2026-12-06 の検証で確定
+const NEW_NOTEBOOK = "＋ 新しいノートブック";
+
+// ---------- 純粋なロジック（Node でテスト） ----------
+
+function fileUrlToPath(u) {
+  if (!u.startsWith("file://")) return u;
+  return decodeURIComponent(u.replace(/^file:\/\//, ""));
+}
+
+function validateConfig(c) {
+  const missing = CONFIG_KEYS.filter((k) => !c || !c[k]);
+  if (missing.length) throw new Error(`設定ファイルに項目がありません: ${missing.join(", ")}`);
+  return c;
+}
+
+function tokenRequestBody(c) {
+  const form = {
+    grant_type: "refresh_token",
+    client_id: c.client_id,
+    client_secret: c.client_secret,
+    refresh_token: c.refresh_token,
+  };
+  return Object.entries(form)
+    .map(([k, val]) => `${encodeURIComponent(k)}=${encodeURIComponent(val)}`)
+    .join("&");
+}
+
+function notebookPath(id) {
+  return id.startsWith("notebooks/") ? id : `notebooks/${id}`;
+}
+
+function uploadUrl(notebookId, displayName) {
+  return (
+    `${API_BASE}/upload/v1/${notebookPath(notebookId)}/sources:upload` +
+    `?uploadType=media&source.displayName=${encodeURIComponent(displayName)}`
+  );
+}
+
+function notebooksPageUrl(pageToken) {
+  let u = `${API_BASE}/v1/notebooks?pageSize=100`;
+  if (pageToken) u += `&pageToken=${encodeURIComponent(pageToken)}`;
+  return u;
+}
+
+async function listAllNotebooks(fetchPage) {
+  const all = [];
+  let token = null;
+  do {
+    const body = await fetchPage(token);
+    all.push(...((body && body.notebooks) || []));
+    token = (body && body.nextPageToken) || null;
+  } while (token);
+  return all;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function defaultSourceName(date, path) {
+  const file = path.split("/").pop().replace(/\.[^.]+$/, "");
+  const d = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  return `${d} ${pad2(date.getHours())}:${pad2(date.getMinutes())} ${file}`;
+}
+
+function errorMessage(status, json, raw) {
+  let msg = raw || "";
+  if (json && json.error) {
+    msg = typeof json.error === "string" ? json.error : json.error.message || JSON.stringify(json.error);
+  }
+  return `HTTP ${status}: ${msg}`;
+}
+
+function isReauthError(json) {
+  return !!json && ["invalid_grant", "invalid_client", "unauthorized_client"].includes(json.error);
+}
+
+function checkSize(bytes) {
+  if (bytes > MAX_UPLOAD_BYTES) {
+    throw new Error(
+      `ファイルが大きすぎます（${(bytes / 1048576).toFixed(1)} MiB）。上限は 200 MiB です。ボイスメモの音質を「圧縮」にしてください。`
+    );
+  }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    fileUrlToPath, validateConfig, tokenRequestBody, uploadUrl, notebooksPageUrl,
+    listAllNotebooks, defaultSourceName, errorMessage, isReauthError, checkSize,
+  };
+}
+
+// ---------- Scriptable 実行部（実機で確認） ----------
+
+async function send(url, { method = "GET", headers = {}, body, timeout = 60 } = {}) {
+  const req = new Request(url);
+  req.method = method;
+  req.headers = headers;
+  if (body !== undefined) req.body = body;
+  req.timeoutInterval = timeout;
+  const raw = await req.loadString();
+  const status = (req.response && req.response.statusCode) || 0;
+  let json = null;
+  try { json = JSON.parse(raw); } catch (e) { /* JSON 以外の応答 */ }
+  return { status, json, raw };
+}
+
+async function loadConfig() {
+  const fm = FileManager.iCloud();
+  const path = fm.joinPath(fm.documentsDirectory(), CONFIG_NAME);
+  if (!fm.fileExists(path)) {
+    throw new Error(`設定ファイルがありません。iCloud Drive/Scriptable/${CONFIG_NAME} に置いてください。`);
+  }
+  await fm.downloadFileFromiCloud(path);
+  return validateConfig(JSON.parse(fm.readString(path)));
+}
+
+async function getAccessToken(config) {
+  const r = await send(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: tokenRequestBody(config),
+  });
+  if (r.status === 200 && r.json && r.json.access_token) return r.json.access_token;
+  if (isReauthError(r.json)) {
+    throw new Error("ログイン用の鍵が無効です（7日で失効した可能性）。PC で auth を再実行し、設定ファイルを置き直してください。");
+  }
+  throw new Error(`トークン取得に失敗しました。${errorMessage(r.status, r.json, r.raw)}`);
+}
+
+async function pickFile() {
+  if (args.fileURLs && args.fileURLs.length) return fileUrlToPath(args.fileURLs[0]);
+  const picked = await DocumentPicker.open(["public.audio"]);
+  if (!picked || !picked.length) throw new Error("ファイルが選ばれませんでした。");
+  return picked[0];
+}
+
+async function chooseNotebook(notebooks) {
+  const a = new Alert();
+  a.title = "送り先のノートブック";
+  a.addAction(NEW_NOTEBOOK);
+  for (const nb of notebooks) a.addAction(nb.displayName || "(名前なし)");
+  a.addCancelAction("キャンセル");
+  const i = await a.presentSheet();
+  if (i < 0) return null;
+  if (i === 0) return { create: true };
+  return notebooks[i - 1];
+}
+
+async function askText(title, placeholder, initial) {
+  const a = new Alert();
+  a.title = title;
+  a.addTextField(placeholder, initial || "");
+  a.addAction("OK");
+  a.addCancelAction("キャンセル");
+  if ((await a.presentAlert()) < 0) return null;
+  return a.textFieldValue(0).trim() || null;
+}
+
+async function showMessage(title, message) {
+  const a = new Alert();
+  a.title = title;
+  a.message = message;
+  a.addAction("OK");
+  await a.presentAlert();
+}
+
+async function main() {
+  const path = await pickFile();
+  const fm = FileManager.local();
+  checkSize(fm.fileSize(path) * 1024); // fileSize は KB 単位
+
+  const config = await loadConfig();
+  const token = await getAccessToken(config);
+  const headers = { Authorization: `Bearer ${token}`, "x-goog-user-project": config.project_id };
+
+  const notebooks = await listAllNotebooks(async (pageToken) => {
+    const r = await send(notebooksPageUrl(pageToken), { headers });
+    if (r.status !== 200) throw new Error(`ノートブック一覧を取得できませんでした。${errorMessage(r.status, r.json, r.raw)}`);
+    return r.json;
+  });
+
+  let target = await chooseNotebook(notebooks);
+  if (!target) return;
+  if (target.create) {
+    const name = await askText("新しいノートブックの名前", "ノートブック名");
+    if (!name) return;
+    const r = await send(`${API_BASE}/v1/notebooks`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: name }),
+    });
+    if (!(r.json && r.json.name)) throw new Error(`ノートブックを作成できませんでした。${errorMessage(r.status, r.json, r.raw)}`);
+    target = { name: r.json.name, displayName: r.json.displayName || name };
+  }
+
+  const created = fm.creationDate(path) || new Date();
+  const sourceName = await askText("ソース名", "ソース名", defaultSourceName(created, path));
+  if (!sourceName) return;
+
+  const r = await send(uploadUrl(target.name, sourceName), {
+    method: "POST",
+    headers: { ...headers, "Content-Type": UPLOAD_MIME },
+    body: Data.fromFile(path),
+    timeout: 900,
+  });
+  if (!(r.json && r.json.source)) throw new Error(`アップロードに失敗しました。${errorMessage(r.status, r.json, r.raw)}`);
+
+  const n = new Notification();
+  n.title = "アップロード完了";
+  n.body = `文字起こし処理中: ${target.displayName}`;
+  await n.schedule();
+  await showMessage("アップロード完了", `「${sourceName}」を「${target.displayName}」に追加しました。文字起こしの完了は Gemini Notebook で確認してください。`);
+}
+
+if (typeof Script !== "undefined") {
+  (async () => {
+    try {
+      await main();
+    } catch (e) {
+      await showMessage("Voice2Notebook エラー", String((e && e.message) || e));
+    }
+    Script.complete();
+  })();
+}
