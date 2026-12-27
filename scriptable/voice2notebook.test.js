@@ -122,3 +122,9 @@ test("pendingLabel shows received time and original name", () => {
   assert.equal(v.pendingLabel("20261227-144012-小作台3丁目12-4.m4a"), "12/27 14:40 小作台3丁目12-4.m4a");
   assert.equal(v.pendingLabel("odd.m4a"), "odd.m4a");
 });
+
+test("shouldHandOff only for files above the extension limit", () => {
+  assert.equal(v.shouldHandOff(30 * 1048576), false);
+  assert.equal(v.shouldHandOff(30 * 1048576 + 1), true);
+  assert.equal(v.shouldHandOff(1000), false);
+});

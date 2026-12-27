@@ -3,8 +3,9 @@
 // 使い方: docs/scriptable.md を参照。
 // 設定ファイル: iCloud Drive/Scriptable/voice2notebook-config.json（PC で `auth` を実行して作る）
 // スクリプト設定: 共有シート入力「File URLs」をオン、「Always Run in App」はオフ。
-// 共有メニューから起動すると、録音を iCloud Drive/Scriptable/Voice2Notebook-inbox/ にコピーし、
-// 「Scriptableで続行」（または通知）から Scriptable アプリで続きを実行する。
+// 共有メニューから起動すると、30MB 以下の録音はそのまま送信する。
+// それより大きい録音は iCloud Drive/Scriptable/Voice2Notebook-inbox/ にコピーし、
+// 通知をタップするか Scriptable で Voice2Notebook を実行して続きを行う。
 
 const API_BASE = "https://notebook.googleapis.com";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -14,6 +15,9 @@ const MAX_UPLOAD_BYTES = 209715200; // 200 MiB
 const UPLOAD_MIME = "audio/mp4"; // 2026-12-06 の検証で確定
 const NEW_NOTEBOOK = "＋ 新しいノートブック";
 const INBOX_DIR = "Voice2Notebook-inbox";
+// 共有メニュー内でそのまま送る上限（これを超える録音はアプリに引き継ぐ）。
+// 共有メニューはメモリが少ないため安全側の値。実機で大きいファイルが通れば引き上げる。
+const EXTENSION_MAX_BYTES = 30 * 1048576;
 
 // ---------- 純粋なロジック（Node でテスト） ----------
 
@@ -121,6 +125,10 @@ function isReauthError(json) {
   return !!json && ["invalid_grant", "invalid_client", "unauthorized_client"].includes(json.error);
 }
 
+function shouldHandOff(bytes) {
+  return bytes > EXTENSION_MAX_BYTES;
+}
+
 function checkSize(bytes) {
   if (bytes > MAX_UPLOAD_BYTES) {
     throw new Error(
@@ -133,7 +141,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     fileUrlToPath, validateConfig, tokenRequestBody, uploadUrl, notebooksPageUrl,
     listAllNotebooks, defaultSourceName, errorMessage, isReauthError, checkSize,
-    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles, pendingLabel,
+    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles, pendingLabel, shouldHandOff,
   };
 }
 
@@ -278,8 +286,12 @@ async function showMessage(title, message) {
 
 async function main() {
   if (config.runsInActionExtension && args.fileURLs && args.fileURLs.length) {
-    await handOff(fileUrlToPath(args.fileURLs[0]));
-    return;
+    const shared = fileUrlToPath(args.fileURLs[0]);
+    // 大きい録音は共有メニュー内のメモリ不足を避けてアプリに引き継ぐ。小さければこのまま送る
+    if (shouldHandOff(FileManager.local().fileSize(shared) * 1024)) {
+      await handOff(shared);
+      return;
+    }
   }
   const { path, fm, cleanup } = await pickFile();
   checkSize(fm.fileSize(path) * 1024); // fileSize は KB 単位
