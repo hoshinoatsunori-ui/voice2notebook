@@ -96,6 +96,14 @@ function inboxNameFromParams(params) {
   return name;
 }
 
+function pendingInboxFiles(names) {
+  return names
+    .map((n) => (/^\..+\.icloud$/.test(n) ? n.slice(1, -".icloud".length) : n))
+    .filter((n) => /^\d{8}-\d{6}-/.test(n))
+    .sort()
+    .reverse();
+}
+
 function errorMessage(status, json, raw) {
   let msg = raw || "";
   if (json && json.error) {
@@ -120,7 +128,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     fileUrlToPath, validateConfig, tokenRequestBody, uploadUrl, notebooksPageUrl,
     listAllNotebooks, defaultSourceName, errorMessage, isReauthError, checkSize,
-    inboxFileName, handoffUrl, inboxNameFromParams,
+    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles,
   };
 }
 
@@ -182,19 +190,35 @@ async function handOff(sharedPath) {
   n.openURL = url;
   await n.schedule();
 
+  // 共有メニュー内からはアプリを開けない（iOS の制限、実機で確認）ため案内だけ出す
+  await showMessage(
+    "録音を受け取りました",
+    "続きは Scriptable アプリで行います。届いた通知をタップするか、Scriptable を開いて Voice2Notebook を実行してください。"
+  );
+}
+
+async function choosePending(fm, dir) {
+  const pending = pendingInboxFiles(fm.listContents(dir));
+  if (!pending.length) return null;
   const a = new Alert();
-  a.title = "録音を受け取りました";
-  a.message = "「Scriptableで続行」を押すとアプリが開き、送り先を選べます。開かない場合は通知をタップしてください。";
-  a.addAction("Scriptableで続行");
-  a.addCancelAction("閉じる");
-  if ((await a.presentAlert()) === 0) Safari.open(url);
+  a.title = "受け取った録音があります";
+  a.message = "送る録音を選んでください。";
+  for (const name of pending) a.addAction(name.replace(/^\d{8}-\d{6}-/, ""));
+  a.addAction("別のファイルを選ぶ");
+  a.addCancelAction("キャンセル");
+  const i = await a.presentSheet();
+  if (i < 0) throw new Error("キャンセルしました。");
+  return i < pending.length ? pending[i] : null;
 }
 
 // 送る録音のパスと、送信後に消すべき受け渡し用ファイルかどうか
 async function pickFile() {
-  const inbox = inboxNameFromParams(args.queryParameters);
+  const ifm = FileManager.iCloud();
+  const noShare = !(args.fileURLs && args.fileURLs.length);
+  let inbox = inboxNameFromParams(args.queryParameters);
+  if (!inbox && noShare) inbox = await choosePending(ifm, inboxDir());
   if (inbox) {
-    const fm = FileManager.iCloud();
+    const fm = ifm;
     const path = fm.joinPath(inboxDir(), inbox);
     if (!fm.fileExists(path)) throw new Error("受け取った録音が見つかりません。もう一度共有してください。");
     await fm.downloadFileFromiCloud(path);

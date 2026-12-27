@@ -102,3 +102,18 @@ test("defaultSourceName strips the inbox timestamp prefix", () => {
   const d = new Date(2026, 11, 27, 14, 3);
   assert.equal(v.defaultSourceName(d, "/icloud/inbox/20261227-140309-新規録音 3.m4a"), "2026-12-27 14:03 新規録音 3");
 });
+
+test("pendingInboxFiles lists newest first and resolves iCloud placeholders", () => {
+  const names = [
+    "20261227-140309-a.m4a",
+    ".20261227-150000-b.m4a.icloud",
+    ".DS_Store",
+    "20261226-090000-c.m4a",
+  ];
+  assert.deepEqual(v.pendingInboxFiles(names), [
+    "20261227-150000-b.m4a",
+    "20261227-140309-a.m4a",
+    "20261226-090000-c.m4a",
+  ]);
+  assert.deepEqual(v.pendingInboxFiles([]), []);
+});
