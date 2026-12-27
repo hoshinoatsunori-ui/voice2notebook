@@ -133,3 +133,12 @@ iPhone の iCloud Drive `/Shortcuts/voice2notebook-config.json` に置き、シ�
 - Python スクリプトの内部構成、使用ライブラリ（`google-auth-oauthlib` 等）。
 - ショートカット手順書の書き方・粒度。
 - 設定ファイルを iPhone に移す具体的手段の推奨（Windows 版 iCloud / メール添付 / AirDrop 等）。
+
+## 追補（2026-12-27）: Scriptable 版
+
+iOS ショートカットは Apple の署名がないと読み込めず、Windows から配布できない。手作業での組み立ても負担が大きいため、**Scriptable アプリ用スクリプト**（`scriptable/Voice2Notebook.js`）を iPhone 側の主手段にする（ユーザー決定）。ショートカット手順書は代替として残す。
+
+- 起動: ボイスメモの共有メニュー → Scriptable → Voice2Notebook。スクリプト設定で共有シート入力「File URLs」、**「Always run in app」をオン**（共有拡張はメモリが少なく、約60MBの録音で落ちる恐れがあるため）。アプリから直接実行した場合はファイル選択画面を出す。
+- 設定ファイル: Scriptable は自分の iCloud フォルダしか読めないため、置き場所を **iCloud Drive/Scriptable/voice2notebook-config.json** に変更。
+- 機能はショートカット版と同じ: サイズ確認（200 MiB）→ トークン更新 → ノートブック一覧（ページングあり）から選択 or 新規作成 → ソース名入力（初期値: 作成日時＋ファイル名）→ アップロード（`audio/mp4`）→ 通知。エラーは API の `error.message` を表示。
+- テスト: 純粋なロジック（URL 組み立て・エンコード、パス変換、ページング、名前生成、エラー抽出）は Node の `node:test` で自動テスト。Scriptable 固有の UI・通信部分は実機で確認。
