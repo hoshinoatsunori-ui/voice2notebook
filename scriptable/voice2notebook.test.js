@@ -128,3 +128,11 @@ test("shouldHandOff only for files above the extension limit", () => {
   assert.equal(v.shouldHandOff(30 * 1048576 + 1), true);
   assert.equal(v.shouldHandOff(1000), false);
 });
+
+test("notebookWebUrl builds the Gemini Notebook page URL", () => {
+  assert.equal(
+    v.notebookWebUrl("notebooks/d982e896-5728-4d89-a753-3c47ba093534"),
+    "https://notebook.google.com/notebook/d982e896-5728-4d89-a753-3c47ba093534"
+  );
+  assert.equal(v.notebookWebUrl("abc"), "https://notebook.google.com/notebook/abc");
+});

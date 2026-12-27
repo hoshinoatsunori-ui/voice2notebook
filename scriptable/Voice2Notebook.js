@@ -14,6 +14,11 @@ const CONFIG_KEYS = ["client_id", "client_secret", "refresh_token", "project_id"
 const MAX_UPLOAD_BYTES = 209715200; // 200 MiB
 const UPLOAD_MIME = "audio/mp4"; // 2026-12-06 の検証で確定
 const NEW_NOTEBOOK = "＋ 新しいノートブック";
+const NOTEBOOK_WEB = "https://notebook.google.com/notebook/";
+// アップロード後にクリップボードへコピーするプロンプト（自由に書き換えてよい。空 "" ならコピーしない）
+const PROMPT =
+  "この録音の内容を次の形式でまとめてください。\n" +
+  "1. 要点（3〜5行）\n2. 決定事項\n3. 宿題（担当者・期限）\n4. 未解決の論点";
 const INBOX_DIR = "Voice2Notebook-inbox";
 // 共有メニュー内でそのまま送る上限（これを超える録音はアプリに引き継ぐ）。
 // 共有メニューはメモリが少ないため安全側の値。実機で大きいファイルが通れば引き上げる。
@@ -42,6 +47,10 @@ function tokenRequestBody(c) {
   return Object.entries(form)
     .map(([k, val]) => `${encodeURIComponent(k)}=${encodeURIComponent(val)}`)
     .join("&");
+}
+
+function notebookWebUrl(id) {
+  return NOTEBOOK_WEB + notebookPath(id).slice("notebooks/".length);
 }
 
 function notebookPath(id) {
@@ -141,7 +150,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     fileUrlToPath, validateConfig, tokenRequestBody, uploadUrl, notebooksPageUrl,
     listAllNotebooks, defaultSourceName, errorMessage, isReauthError, checkSize,
-    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles, pendingLabel, shouldHandOff,
+    inboxFileName, handoffUrl, inboxNameFromParams, pendingInboxFiles, pendingLabel, shouldHandOff, notebookWebUrl,
   };
 }
 
@@ -334,11 +343,29 @@ async function main() {
 
   if (cleanup) fm.remove(path);
 
+  const pageUrl = notebookWebUrl(target.name);
+  if (PROMPT) Pasteboard.copy(PROMPT);
+  const promptNote = PROMPT ? "プロンプトをコピーしました。文字起こしが終わったら（数分）チャット欄に貼り付けてください。" : "";
+
   const n = new Notification();
   n.title = "アップロード完了";
-  n.body = `文字起こし処理中: ${target.displayName}`;
+  n.body = `文字起こし処理中: ${target.displayName}（タップで開く）`;
+  n.openURL = pageUrl;
   await n.schedule();
-  await showMessage("アップロード完了", `「${sourceName}」を「${target.displayName}」に追加しました。文字起こしの完了は Gemini Notebook で確認してください。`);
+
+  const a = new Alert();
+  a.title = "アップロード完了";
+  a.message = `「${sourceName}」を「${target.displayName}」に追加しました。${promptNote}`;
+  if (config.runsInActionExtension) {
+    // 共有メニュー内からは他のアプリを開けないため、通知から開いてもらう
+    a.message += "\nノートブックは完了通知をタップすると開きます。";
+    a.addAction("OK");
+    await a.presentAlert();
+  } else {
+    a.addAction("ノートブックを開く");
+    a.addCancelAction("閉じる");
+    if ((await a.presentAlert()) === 0) Safari.open(pageUrl);
+  }
 }
 
 if (typeof Script !== "undefined") {
