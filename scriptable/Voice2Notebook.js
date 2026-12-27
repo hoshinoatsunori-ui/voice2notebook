@@ -351,6 +351,8 @@ async function main() {
   n.title = "アップロード完了";
   n.body = `文字起こし処理中: ${target.displayName}（タップで開く）`;
   n.openURL = pageUrl;
+  // 共有メニュー表示中に届くとバナーが出ず通知センターに入るだけなので、閉じた後に届くよう遅らせる
+  if (config.runsInActionExtension) n.setTriggerDate(new Date(Date.now() + 5000));
   await n.schedule();
 
   const a = new Alert();
